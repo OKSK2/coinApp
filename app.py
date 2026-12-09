@@ -1,5 +1,8 @@
 """한국 동전 인식 Streamlit 앱."""
 
+import csv
+from pathlib import Path
+
 import streamlit as st
 
 from coin_pipeline import analyze_coin_image, decode_image_bytes, to_display_image
@@ -10,6 +13,38 @@ from sample_data import get_sample_images_dir
 SAMPLE_PIXELS_PER_MM = 9
 
 
+def _load_real_sample_source(sample_dir: Path, file_name: str) -> dict[str, str]:
+    sources_path = sample_dir / "sources.csv"
+    required_fields = (
+        "author",
+        "license",
+        "source_page_url",
+        "license_url",
+        "attribution",
+    )
+    with sources_path.open(encoding="utf-8-sig", newline="") as source_file:
+        for row in csv.DictReader(source_file):
+            if row.get("file") != file_name:
+                continue
+
+            source = {
+                field: (row.get(field) or "").strip()
+                for field in required_fields
+            }
+            missing_fields = [
+                field for field, value in source.items() if not value
+            ]
+            if missing_fields:
+                missing = ", ".join(missing_fields)
+                raise ValueError(
+                    f"{sources_path}에서 {file_name}의 출처 정보가 비어 있습니다: {missing}"
+                )
+            source["note"] = (row.get("note") or "").strip()
+            return source
+
+    raise ValueError(f"{sources_path}에서 {file_name}의 출처 정보를 찾지 못했습니다.")
+
+
 def render_coin_recognition() -> None:
     st.subheader("한국 동전 인식")
     st.write("동전 사진을 선택하면 10원·50원·100원·500원 동전을 찾아 합계를 계산합니다.")
@@ -17,7 +52,7 @@ def render_coin_recognition() -> None:
 
     input_mode = st.radio(
         "사진 가져오기",
-        ("예제", "파일 업로드", "카메라"),
+        ("예제", "실제 사진 시연", "파일 업로드", "카메라"),
         horizontal=True,
         key="coin_input_mode",
     )
@@ -26,31 +61,67 @@ def render_coin_recognition() -> None:
     image_label: str
     pixels_per_mm: float | None
 
-    if input_mode == "예제":
+    if input_mode in ("예제", "실제 사진 시연"):
+        is_real_sample = input_mode == "실제 사진 시연"
+        sample_folder = "real_coins" if is_real_sample else "coins"
         try:
-            sample_dir = get_sample_images_dir() / "coins"
+            sample_dir = get_sample_images_dir() / sample_folder
         except FileNotFoundError as error:
             st.error(str(error))
             st.stop()
 
-        sample_files = sorted(sample_dir.glob("*.png"))
+        if not sample_dir.is_dir():
+            st.error(f"사진 예제 폴더를 찾을 수 없습니다: {sample_dir}")
+            st.stop()
+
+        supported_extensions = {".png", ".jpg", ".jpeg"}
+        try:
+            sample_files = sorted(
+                path
+                for path in sample_dir.iterdir()
+                if path.is_file() and path.suffix.lower() in supported_extensions
+            )
+        except OSError as error:
+            st.error(f"사진 예제 폴더를 읽지 못했습니다: {error}")
+            st.stop()
         if not sample_files:
-            st.error(f"예제 이미지 폴더에 PNG 파일이 없습니다: {sample_dir}")
+            st.error(f"사진 예제 폴더에 PNG/JPEG 파일이 없습니다: {sample_dir}")
             st.stop()
 
         selected_file = st.selectbox(
-            "예제 이미지",
+            "실제 사진 예제" if is_real_sample else "합성 예제 이미지",
             sample_files,
             format_func=lambda path: path.stem,
-            key="coin_sample_image",
+            key="real_coin_sample_image" if is_real_sample else "coin_sample_image",
         )
         try:
             image_bytes = selected_file.read_bytes()
         except OSError as error:
-            st.error(f"예제 이미지를 읽지 못했습니다: {error}")
+            st.error(f"예제 사진을 읽지 못했습니다: {error}")
             st.stop()
-        image_label = f"예제: {selected_file.name}"
-        pixels_per_mm = SAMPLE_PIXELS_PER_MM
+        if is_real_sample:
+            image_label = f"실제 사진 시연: {selected_file.name}"
+            pixels_per_mm = None
+            st.info(
+                "실제 사진 시연용입니다. 인식 정확도는 검증되지 않았으며 "
+                "결과는 참고용으로만 확인해 주세요."
+            )
+            try:
+                source = _load_real_sample_source(sample_dir, selected_file.name)
+            except (OSError, ValueError) as error:
+                st.error(f"실제 사진 출처 정보를 읽지 못했습니다: {error}")
+                st.stop()
+            st.caption(f"저작자: {source['author']} · 라이선스: {source['license']}")
+            st.caption(source["attribution"])
+            st.markdown(
+                f"[원본 출처]({source['source_page_url']}) · "
+                f"[라이선스]({source['license_url']})"
+            )
+            if source["note"]:
+                st.caption(source["note"])
+        else:
+            image_label = f"예제: {selected_file.name}"
+            pixels_per_mm = SAMPLE_PIXELS_PER_MM
     elif input_mode == "파일 업로드":
         uploaded_file = st.file_uploader(
             "동전 사진 선택",
@@ -119,7 +190,7 @@ def render_coin_recognition() -> None:
     else:
         count_columns[4].metric("총액", f"{analysis.summary.total_won}원")
 
-    if input_mode != "예제":
+    if input_mode in ("파일 업로드", "카메라"):
         st.caption("업로드·카메라 사진은 실제 촬영 배율을 알 수 없어 지름 보정을 적용하지 않습니다.")
 
 
