@@ -8,7 +8,7 @@ from coin_pipeline import analyze_coin_image, decode_image_bytes, to_display_ima
 from game_ui import render_game_ui
 
 
-SAMPLE_DIR = Path(__file__).resolve().parent.parent / "sample_images" / "coins"
+SAMPLE_DIR = Path(__file__).resolve().parent.parent / "./sample_images" / "coins"
 SAMPLE_PIXELS_PER_MM = 9
 
 
