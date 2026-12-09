@@ -1,14 +1,12 @@
 """한국 동전 인식 Streamlit 앱."""
 
-from pathlib import Path
-
 import streamlit as st
 
 from coin_pipeline import analyze_coin_image, decode_image_bytes, to_display_image
 from game_ui import render_game_ui
+from sample_data import get_sample_images_dir
 
 
-SAMPLE_DIR = Path(__file__).resolve().parent.parent / "sample_images" / "coins"
 SAMPLE_PIXELS_PER_MM = 9
 
 
@@ -29,9 +27,15 @@ def render_coin_recognition() -> None:
     pixels_per_mm: float | None
 
     if input_mode == "예제":
-        sample_files = sorted(SAMPLE_DIR.glob("*.png"))
+        try:
+            sample_dir = get_sample_images_dir() / "coins"
+        except FileNotFoundError as error:
+            st.error(str(error))
+            st.stop()
+
+        sample_files = sorted(sample_dir.glob("*.png"))
         if not sample_files:
-            st.error(f"예제 이미지 폴더에 PNG 파일이 없습니다: {SAMPLE_DIR}")
+            st.error(f"예제 이미지 폴더에 PNG 파일이 없습니다: {sample_dir}")
             st.stop()
 
         selected_file = st.selectbox(

@@ -1,7 +1,6 @@
 """틀린 그림 찾기 게임의 Streamlit UI."""
 
 import math
-from pathlib import Path
 import time
 
 import cv2
@@ -21,16 +20,17 @@ from game_logic import (
     map_display_click_to_original,
     seconds_remaining,
 )
+from sample_data import get_sample_images_dir
 
 
-_DIFF_DIR = Path(__file__).resolve().parent.parent / "sample_images" / "diff"
 _PAIR_NAMES = ("diff_01", "diff_02")
 _GAME_DURATION_SECONDS = 60
 
 
 def _load_pair_images(pair_name: str) -> tuple[np.ndarray, np.ndarray]:
-    image_a_path = _DIFF_DIR / f"{pair_name}_a.png"
-    image_b_path = _DIFF_DIR / f"{pair_name}_b.png"
+    diff_dir = get_sample_images_dir() / "diff"
+    image_a_path = diff_dir / f"{pair_name}_a.png"
+    image_b_path = diff_dir / f"{pair_name}_b.png"
     image_a = cv2.imread(str(image_a_path), cv2.IMREAD_COLOR)
     image_b = cv2.imread(str(image_b_path), cv2.IMREAD_COLOR)
     if image_a is None:
@@ -146,6 +146,9 @@ def render_game_ui() -> None:
         analysis = detect_difference_regions(image_a, image_b)
     except ImageAlignmentError as error:
         st.error(f"이미지 정렬에 실패해 게임을 시작할 수 없습니다: {error}")
+        return
+    except FileNotFoundError as error:
+        st.error(str(error))
         return
     except ValueError as error:
         st.error(f"게임 예제를 읽거나 분석하지 못했습니다: {error}")
